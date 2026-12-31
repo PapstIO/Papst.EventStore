@@ -142,6 +142,26 @@ public class FileSystemEventStreamTests : IClassFixture<FileSystemTestFixture>
     ShouldMatchMetaData(snapshot.MetaData);
   }
 
+  [Theory]
+  [InlineData(3ul, 2ul, new[] { 3ul, 2ul })]
+  [InlineData(2ul, 2ul, new[] { 2ul })]
+  [InlineData(1ul, 0ul, new[] { 1ul, 0ul })]
+  [InlineData(1ul, 2ul, new ulong[0])]
+  public async Task ListDescendingAsync_ShouldStopAtStartVersion(ulong endVersion, ulong startVersion, ulong[] expected)
+  {
+    IEventStream stream = await CreateAsync();
+    for (int i = 0; i < 4; i++)
+    {
+      await stream.AppendAsync(Guid.NewGuid(), new TestEvent(), cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    List<EventStreamDocument> events = await stream
+      .ListDescendingAsync(endVersion, startVersion, TestContext.Current.CancellationToken)
+      .ToListAsync(TestContext.Current.CancellationToken);
+
+    events.Select(e => e.Version).ShouldBe(expected);
+  }
+
   private Task<IEventStream> CreateAsync() => _store.CreateAsync(_streamId, "TestType", TestContext.Current.CancellationToken);
 
   private async Task<List<EventStreamDocument>> ReadAsync()

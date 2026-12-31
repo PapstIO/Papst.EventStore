@@ -396,6 +396,7 @@ Adds reading and counting events over multiple streams.
 * **FileSystem: committing a transactional batch now throws if it fails.** Errors have been ignored before. A failed batch
   does not leave any of its events behind.
 * FileSystem: `GetLatestSnapshot` always failed for streams with a snapshot, because it searched in the wrong directory.
+* FileSystem: `ListDescendingAsync` ignored `startVersion` and always returned the events down to version 0.
 
 ## V 7.2
 

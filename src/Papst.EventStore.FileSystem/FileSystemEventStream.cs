@@ -250,7 +250,7 @@ internal sealed class FileSystemEventStream : IEventStream, ILowLevelEventStream
   {
     Logging.ReadingEventStream(_logger, StreamId, startVersion, endVersion);
     ulong currentVersion = endVersion;
-    while (!cancellationToken.IsCancellationRequested && currentVersion <= endVersion)
+    while (!cancellationToken.IsCancellationRequested && currentVersion >= startVersion && currentVersion <= endVersion)
     {
       string versionPath = Path.Combine(_path, VersionToPath(currentVersion));
       string fileName = $"{currentVersion.ToString(FileNameFormat)}.json";
