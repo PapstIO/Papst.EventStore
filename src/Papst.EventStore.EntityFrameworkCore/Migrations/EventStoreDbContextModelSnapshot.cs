@@ -125,6 +125,8 @@ namespace Papst.EventStore.EntityFrameworkCore.Migrations
                         {
                             b1.Property<Guid>("EventStreamDocumentEntityId");
 
+                            b1.Property<string>("Additional");
+
                             b1.Property<string>("Comment")
                                 .HasMaxLength(255);
 
@@ -147,20 +149,6 @@ namespace Papst.EventStore.EntityFrameworkCore.Migrations
 
                             b1.WithOwner()
                                 .HasForeignKey("EventStreamDocumentEntityId");
-
-                            b1.OwnsOne("System.Collections.Generic.Dictionary<string, string>", "Additional", b2 =>
-                                {
-                                    b2.Property<Guid>("EventStreamDocumentMetaDataEntityEventStreamDocumentEntityId");
-
-                                    b2.HasKey("EventStreamDocumentMetaDataEntityEventStreamDocumentEntityId");
-
-                                    b2.ToTable("Documents");
-
-                                    b2.WithOwner()
-                                        .HasForeignKey("EventStreamDocumentMetaDataEntityEventStreamDocumentEntityId");
-                                });
-
-                            b1.Navigation("Additional");
                         });
 
                     b.Navigation("MetaData")

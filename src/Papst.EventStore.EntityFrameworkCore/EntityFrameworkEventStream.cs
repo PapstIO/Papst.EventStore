@@ -1,5 +1,4 @@
-﻿using System.Linq.Expressions;
-using System.Text.Json;
+﻿using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json.Linq;
@@ -140,9 +139,7 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
       return null;
     }
 
-    return Map()
-      .Compile()
-      .Invoke(document);
+    return Map(document);
   }
 
   public IAsyncEnumerable<EventStreamDocument> ListAsync(ulong startVersion = 0u, CancellationToken cancellationToken = default) 
@@ -155,9 +152,9 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
         && doc.Version >= startVersion 
         && doc.Version <= endVersion)
       .OrderBy(doc => doc.Version)
-      .Select(Map())
       .AsNoTracking()
-      .AsAsyncEnumerable();
+      .AsAsyncEnumerable()
+      .Select(Map);
 
   public IAsyncEnumerable<EventStreamDocument> ListDescendingAsync(ulong endVersion, ulong startVersion,
     CancellationToken cancellationToken = default)
@@ -167,9 +164,9 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
         && doc.Version <= endVersion
         && doc.Version >= startVersion)
       .OrderByDescending(doc => doc.Version)
-      .Select(Map())
       .AsNoTracking()
-      .AsAsyncEnumerable();
+      .AsAsyncEnumerable()
+      .Select(Map);
 
   public IAsyncEnumerable<EventStreamDocument> ListDescendingAsync(ulong endVersion, CancellationToken cancellationToken = default)
   => ListDescendingAsync(endVersion, 0u, cancellationToken);
@@ -186,7 +183,10 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
     MetaData = metaData;
   }
 
-  internal static Expression<Func<EventStreamDocumentEntity, EventStreamDocument>> Map() => doc => new EventStreamDocument()
+  /// <remarks>
+  /// Do not translate this to SQL: SQL Server returns NULL when the additional meta data is selected from the JSON column
+  /// </remarks>
+  internal static EventStreamDocument Map(EventStreamDocumentEntity doc) => new()
   {
     Id = doc.Id,
     StreamId = doc.StreamId,

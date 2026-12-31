@@ -1,4 +1,6 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Papst.EventStore.EntityFrameworkCore.Database;
@@ -37,7 +39,16 @@ public class EventStoreDbContext : DbContext
         metaData.Property(p => p.UserName).HasMaxLength(50);
         metaData.Property(p => p.TenantId).HasMaxLength(50);
         metaData.Property(p => p.Comment).HasMaxLength(255);
-        metaData.OwnsOne(meta => meta.Additional);
+        // an owned Dictionary does not have any properties, so its values would not be stored
+        metaData.Property(p => p.Additional)
+          .HasConversion(
+            additional => JsonSerializer.Serialize(additional, (JsonSerializerOptions?)null),
+            json => JsonSerializer.Deserialize<Dictionary<string, string>>(json, (JsonSerializerOptions?)null),
+            new ValueComparer<Dictionary<string, string>?>(
+              (a, b) => a == b || (a != null && b != null && a.Count == b.Count && !a.Except(b).Any()),
+              additional => additional == null ? 0 : additional.Count,
+              additional => additional == null ? null : new Dictionary<string, string>(additional)))
+          .Metadata.SetJsonValueReaderWriterType(typeof(AdditionalMetaDataJsonReaderWriter));
       });
   }
 }

@@ -37,7 +37,7 @@ public class CrossStreamQueryTests
     };
 
     var documents = await CrossStreamQuery.FilterAsync(context, query, TestContext.Current.CancellationToken);
-    string sql = CrossStreamQuery.Page(documents, query).Select(EntityFrameworkEventStream.Map()).ToQueryString();
+    string sql = CrossStreamQuery.Page(documents, query).ToQueryString();
 
     sql.ShouldContain("TOP(");
     sql.ShouldContain("[MetaDataTenantId] = N'T'");

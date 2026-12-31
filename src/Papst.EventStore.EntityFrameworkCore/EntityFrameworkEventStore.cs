@@ -136,7 +136,8 @@ public sealed class EntityFrameworkEventStore : IEventStore
     IQueryable<EventStreamDocumentEntity> documents = await CrossStreamQuery.FilterAsync(_dbContext, query, cancellationToken)
       .ConfigureAwait(false);
     List<EventStreamDocument> page = await CrossStreamQuery.Page(documents, query)
-      .Select(EntityFrameworkEventStream.Map())
+      .AsAsyncEnumerable()
+      .Select(EntityFrameworkEventStream.Map)
       .ToListAsync(cancellationToken)
       .ConfigureAwait(false);
 

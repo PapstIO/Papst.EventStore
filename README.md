@@ -389,6 +389,8 @@ Adds reading and counting events over multiple streams.
 * InMemory: `UpdateStreamMetaData` did not have any effect.
 * Entity Framework Core: all events of a transactional batch got the same version, which violates the unique index on SQL
   Server. The versions are now assigned when the batch is committed.
+* Entity Framework Core: the `Additional` metadata of events and snapshots was not stored on SQL Server. A migration is not
+  required, but the values of existing events cannot be restored, they are read as an empty dictionary.
 * FileSystem: the metadata of events and snapshots was not stored, except for the low level `AppendAsync`. The cause was
   `EventStreamDocument.Create`, which ignored its `metaData` parameter. Metadata of existing events cannot be restored.
 * **FileSystem: committing a transactional batch now throws if it fails.** Errors have been ignored before. A failed batch
