@@ -35,4 +35,8 @@
     <Compile Include="..\Shared\AggregationSample.cs" Link="Aggregation\AggregationSample.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Shared\CrossStreamReadTestsBase.cs" Link="CrossStreamReadTestsBase.cs" />
+  </ItemGroup>
+
 </Project>
