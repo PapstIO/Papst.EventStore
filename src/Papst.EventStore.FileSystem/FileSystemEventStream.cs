@@ -131,7 +131,6 @@ internal sealed class FileSystemEventStream : IEventStream, ILowLevelEventStream
         JObject.FromObject(evt),
         eventName,
         eventName,
-        DateTimeOffset.Now,
         metaData ?? new(),
         stream._entity.TargetType
       ));
@@ -146,26 +145,39 @@ internal sealed class FileSystemEventStream : IEventStream, ILowLevelEventStream
         return;
       }
       
+      FileSystemStreamIndexEntity previous = stream._entity;
+      List<ulong> written = [];
       try
       {
-        ulong nextVersion = stream._entity.NextVersion;
         foreach (EventStreamDocumentTemplate evt in _events)
         {
           EventStreamDocument document = EventStreamDocument.Create(
             stream.StreamId,
             evt.DocumentId,
-            nextVersion++,
+            stream._entity.NextVersion,
             evt.Name,
             evt.Data,
-            evt.Name,
-            stream._entity.TargetType,
-            new());
+            evt.DataType,
+            evt.TargetType,
+            evt.MetaData);
 
-          await stream.AppendInternalAsync(document, cancellationToken).ConfigureAwait(false);
-          await stream.UpdateIndexAsync();
+          await stream.WriteDocumentAsync(document, cancellationToken).ConfigureAwait(false);
+          written.Add(document.Version);
         }
+
+        await stream.UpdateIndexAsync().ConfigureAwait(false);
       }
-      catch (Exception) { }
+      catch
+      {
+        // the index still ends before the batch, remaining files would block the versions for later events
+        stream._entity = previous;
+        foreach (ulong version in written)
+        {
+          File.Delete(stream.GetDocumentPath(version));
+        }
+
+        throw;
+      }
     }
 
     private record EventStreamDocumentTemplate(
@@ -173,7 +185,6 @@ internal sealed class FileSystemEventStream : IEventStream, ILowLevelEventStream
       JObject Data,
       string DataType,
       string Name,
-      DateTimeOffset Time,
       EventStreamMetaData MetaData,
       string TargetType
     );
@@ -187,13 +198,13 @@ internal sealed class FileSystemEventStream : IEventStream, ILowLevelEventStream
       return null;
     }
 
-    string fileName = $"{_entity.LatestSnapshotVersion.Value.ToString(FileNameFormat)}.json";
-    if (!File.Exists(Path.Combine(_path, fileName)))
+    string fileName = GetDocumentPath(_entity.LatestSnapshotVersion.Value);
+    if (!File.Exists(fileName))
     {
       throw new EventStreamVersionNotFoundException(StreamId, _entity.LatestSnapshotVersion.Value, "The Version File does not exist!");
     }
 
-    await using var stream = File.OpenRead(Path.Combine(_path, fileName));
+    await using var stream = File.OpenRead(fileName);
     EventStreamDocument? entity = await JsonSerializer.DeserializeAsync<EventStreamDocument>(stream, _jsonOptions, cancellationToken: cancellationToken).ConfigureAwait(false);
     if (entity is null)
     {
@@ -276,23 +287,50 @@ internal sealed class FileSystemEventStream : IEventStream, ILowLevelEventStream
 
   private async Task AppendInternalAsync(EventStreamDocument document, CancellationToken cancellationToken = default)
   {
-    string targetPath = Path.Combine(_path, VersionToPath(document.Version));
-    Directory.CreateDirectory(targetPath);
-    string fileName = Path.Combine(targetPath, $"{document.Version.ToString(FileNameFormat)}.json");
+    await WriteDocumentAsync(document, cancellationToken).ConfigureAwait(false);
+    await UpdateIndexAsync().ConfigureAwait(false);
+  }
+
+  /// <summary>
+  /// Writes the document and advances the stream, without writing the index
+  /// </summary>
+  private async Task WriteDocumentAsync(EventStreamDocument document, CancellationToken cancellationToken)
+  {
+    string fileName = GetDocumentPath(document.Version);
+    Directory.CreateDirectory(Path.GetDirectoryName(fileName)!);
     if (File.Exists(fileName))
     {
       throw new EventStreamVersionMismatchException(document.StreamId, "Version already exists!");
     }
+
+    Logging.AppendingEvent(_logger, document.DataType, document.StreamId, document.Version);
+    byte[] content = JsonSerializer.SerializeToUtf8Bytes(document, _jsonOptions);
+    // CreateNew fails if another writer has created the file in the meantime, so only an own file is deleted below
+    FileStream file = new(fileName, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+    try
+    {
+      await using (file.ConfigureAwait(false))
+      {
+        await file.WriteAsync(content, cancellationToken).ConfigureAwait(false);
+      }
+    }
+    catch
+    {
+      // do not leave an incomplete file behind
+      File.Delete(fileName);
+      throw;
+    }
+
     _entity = _entity with
     {
       Updated = document.Time,
       Version = document.Version,
       NextVersion = document.Version + 1,
     };
-    Logging.AppendingEvent(_logger, document.DataType, document.StreamId, document.Version);
-    await File.WriteAllTextAsync(fileName, JsonSerializer.Serialize(document, _jsonOptions), cancellationToken);
-    await UpdateIndexAsync().ConfigureAwait(false);
   }
+
+  private string GetDocumentPath(ulong version)
+    => Path.Combine(_path, VersionToPath(version), $"{version.ToString(FileNameFormat)}.json");
 
   private static string VersionToPath(ulong version) => (version / 100).ToString("0000000000");
 

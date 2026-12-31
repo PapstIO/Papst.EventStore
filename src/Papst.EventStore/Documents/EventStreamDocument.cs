@@ -87,5 +87,6 @@ public record EventStreamDocument
       Data = JObject.FromObject(data),
       DataType = dataType,
       TargetType = targetType,
+      MetaData = metaData ?? new(),
     };
 }
