@@ -72,4 +72,35 @@ public interface IEventStore
   Task DeleteAsync(
     Guid streamId,
     CancellationToken cancellationToken = default);
+
+  /// <summary>
+  /// Reads a page of Events over multiple Streams in chronological order: by <see cref="Documents.EventStreamDocument.Time"/>
+  /// as UTC instant, then Stream Id, then Version. The order of Stream Ids with equal time can differ between stores.
+  /// <para>
+  /// The time is taken from the clock of the writer, so an Event can be committed after others with a later time.
+  /// Do not use this method as a subscription: a reader that already passed that time will not see the Event.
+  /// </para>
+  /// </summary>
+  /// <param name="query">Filters, size and start of the page</param>
+  /// <param name="cancellationToken"></param>
+  /// <exception cref="NotSupportedException">Thrown when the store does not support reading over multiple Streams</exception>
+  /// <returns></returns>
+  Task<EventStorePage> ReadAsync(
+    EventStoreQuery query,
+    CancellationToken cancellationToken = default)
+    => throw new NotSupportedException($"{GetType().Name} does not support reading over multiple Streams.");
+
+  /// <summary>
+  /// Counts all Events matching <paramref name="filter"/>.
+  /// A <see cref="EventStoreQuery"/> can be passed as well, its page size, position and direction are ignored.
+  /// Events appended after counting are not included, so use <see cref="EventStorePage.HasMore"/> to detect the last page.
+  /// </summary>
+  /// <param name="filter"></param>
+  /// <param name="cancellationToken"></param>
+  /// <exception cref="NotSupportedException">Thrown when the store does not support reading over multiple Streams</exception>
+  /// <returns></returns>
+  Task<long> CountAsync(
+    EventStoreFilter filter,
+    CancellationToken cancellationToken = default)
+    => throw new NotSupportedException($"{GetType().Name} does not support counting over multiple Streams.");
 }
