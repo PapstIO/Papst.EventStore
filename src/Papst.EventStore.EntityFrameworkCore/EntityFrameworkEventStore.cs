@@ -1,6 +1,6 @@
-﻿using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Papst.EventStore.Documents;
 using Papst.EventStore.EntityFrameworkCore.Database;
 using Papst.EventStore.Exceptions;
 
@@ -52,7 +52,7 @@ public sealed class EntityFrameworkEventStore : IEventStore
       MetaDataUserId = userId,
       MetaDataUserName = username,
       MetaDataComment = comment,
-      MetaDataAdditionJson = JsonSerializer.Serialize(additionalMetaData ?? new Dictionary<string, string>())
+      MetaDataAdditionJson = StreamMetaDataMapper.SerializeAdditional(additionalMetaData)
     };
 
     await _dbContext.Streams.AddAsync(stream, cancellationToken).ConfigureAwait(false);
@@ -122,5 +122,38 @@ public sealed class EntityFrameworkEventStore : IEventStore
     await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
     Logging.DeletedEventStream(_logger, streamId, documents.Count);
+  }
+
+  public async Task<EventStorePage> ReadAsync(EventStoreQuery query, CancellationToken cancellationToken = default)
+  {
+    ArgumentNullException.ThrowIfNull(query);
+    query.Validate();
+    if (query.MatchesNothing)
+    {
+      return EventStorePage.Create([], query);
+    }
+
+    IQueryable<EventStreamDocumentEntity> documents = await CrossStreamQuery.FilterAsync(_dbContext, query, cancellationToken)
+      .ConfigureAwait(false);
+    List<EventStreamDocument> page = await CrossStreamQuery.Page(documents, query)
+      .AsAsyncEnumerable()
+      .Select(EntityFrameworkEventStream.Map)
+      .ToListAsync(cancellationToken)
+      .ConfigureAwait(false);
+
+    return EventStorePage.Create(page, query);
+  }
+
+  public async Task<long> CountAsync(EventStoreFilter filter, CancellationToken cancellationToken = default)
+  {
+    ArgumentNullException.ThrowIfNull(filter);
+    if (filter.MatchesNothing)
+    {
+      return 0;
+    }
+
+    IQueryable<EventStreamDocumentEntity> documents = await CrossStreamQuery.FilterAsync(_dbContext, filter, cancellationToken)
+      .ConfigureAwait(false);
+    return await documents.LongCountAsync(cancellationToken).ConfigureAwait(false);
   }
 }

@@ -20,6 +20,8 @@ public class FileSystemTestFixture : IDisposable
     Directory.CreateDirectory(_tempPath);
   }
 
+  public string StreamPath(Guid streamId) => Path.Combine(_tempPath, streamId.ToString());
+
   public IServiceProvider BuildServiceProvider()
   {
     var services = new ServiceCollection();

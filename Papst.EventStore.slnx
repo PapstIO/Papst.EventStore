@@ -12,6 +12,7 @@
     <Project Path="build/_build.csproj" />
   </Folder>
   <Folder Name="/Samples/">
+    <Project Path="samples/SampleCrossStreamRead/SampleCrossStreamRead.csproj" />
     <Project Path="samples/SampleFileEventStore/SampleFileEventStore.csproj" />
     <Project Path="samples/SampleEventCatalog/SampleEventCatalog.csproj" />
     <Project Path="samples/SampleSqlServerEfCoreEventStore/SampleSqlServerEfCoreEventStore.csproj" />

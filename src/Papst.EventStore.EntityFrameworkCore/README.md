@@ -44,6 +44,14 @@ await eventStore.DeleteAsync(streamId);
 
 If the stream does not exist, an `EventStreamNotFoundException` is thrown. The action is logged at `Information` level.
 
+### Reading Events over multiple Streams
+
+`ReadAsync` and `CountAsync` run as a single database query. The exception is a `StreamFilter` that uses `Additional`: it is
+stored as JSON text, so the metadata (not the events) of the streams is loaded and compared in memory first. Combine it with
+`StreamIds` to limit the number of streams.
+
+Apply the migration `V7.3_ChronologicalIndex` before using these methods on large tables, it adds the required index.
+
 ## Configuration
 
 No further configuration is necessary beyond the event store registration.

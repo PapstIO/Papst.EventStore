@@ -9,7 +9,8 @@ using Xunit;
 
 namespace Papst.EventStore.AzureCosmos.Tests.IntegrationTests;
 
-public class CosmosEventStoreTests : IClassFixture<CosmosDbIntegrationTestFixture>
+[Collection(CosmosDbCollection.Name)]
+public class CosmosEventStoreTests
 {
   private readonly CosmosDbIntegrationTestFixture _fixture;
 
@@ -27,7 +28,7 @@ public class CosmosEventStoreTests : IClassFixture<CosmosDbIntegrationTestFixtur
     await eventStore.CreateAsync(streamId, "", CancellationToken.None);
 
     // assert - scoped to this stream's partition; the container is shared with the other tests
-    // in this class, several of which write an index document of their own
+    // in this collection, several of which write an index document of their own
     var container = client.GetContainer(CosmosDbIntegrationTestFixture.CosmosDatabaseName,
       CosmosDbIntegrationTestFixture.CosmosContainerId);
     var iterator = container

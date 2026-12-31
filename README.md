@@ -231,6 +231,59 @@ Semantics:
 The Azure Cosmos store filters in the database query. All other stores use the default implementation of
 `IEventStream`, which filters while enumerating the stream.
 
+## Reading Events over multiple Streams
+
+`IEventStore` can read the events of many streams in chronological order, page by page, e.g. to show a timeline:
+
+```csharp
+EventStoreQuery query = new()
+{
+    Count = 50,
+    Descending = true,
+    EventNames = ["OrderPlaced", "OrderShipped"],
+    StreamFilter = metaData => metaData.TenantId == tenantId,
+};
+
+long total = await eventStore.CountAsync(query, cancellationToken);
+EventStorePage page = await eventStore.ReadAsync(query, cancellationToken);
+
+// the next page starts after the last event of this one
+EventStorePage nextPage = await eventStore.ReadAsync(query with { After = page.Position }, cancellationToken);
+```
+
+| Property | Meaning |
+|---|---|
+| `Count` | Maximum number of events on the page, required |
+| `After` | Position to continue after, `null` starts with the first page |
+| `Descending` | Newest events first |
+| `StreamIds` | Only these streams, `null` for all streams |
+| `EventNames` | Only events stored with exactly these names, `null` for all events |
+| `StreamFilter` | Condition on the metadata of the **stream**, not of its events |
+
+Semantics:
+
+* Filters are combined with AND. An empty `StreamIds` or `EventNames` collection matches nothing.
+* Events are ordered by their time as UTC instant, then by stream id and version. MongoDB compares times in milliseconds.
+* Snapshots are neither returned nor counted. Unknown stream ids are ignored.
+* `CountAsync` counts all matching events, regardless of `Count`, `After` and `Descending`. To count without reading,
+  pass an `EventStoreFilter`. Events can be appended after counting, so read until `HasMore` is `false`.
+* The time is taken from the clock of the writer. An event can therefore be stored after others with a later time, and a
+  reader that already passed that time does not see it. Do not use `ReadAsync` as a subscription.
+* `StreamFilter` is translated to a database query, so use simple comparisons. Check that an additional value exists before
+  comparing it:
+
+  ```csharp
+  StreamFilter = metaData => metaData.Additional != null
+      && metaData.Additional.ContainsKey("Region")
+      && metaData.Additional["Region"] == "EU"
+  ```
+
+All stores of this repository implement both methods. Other implementations of `IEventStore` throw a
+`NotSupportedException` until they do. The Entity Framework Core store needs a new migration, and the Azure Cosmos store
+has options that reduce the cost of reading. See their READMEs.
+
+A full working sample is available at [`samples/SampleCrossStreamRead/`](./samples/SampleCrossStreamRead/).
+
 ## Deleting an Event Stream
 
 The `IEventStore` interface offers a `DeleteAsync` method that permanently removes an event stream together with **all** of its documents (events, snapshots and the stream index):
@@ -310,6 +363,40 @@ A full working sample is available at [`samples/SampleEventCatalog/`](./samples/
 For an end-to-end ASP.NET Core example using the in-memory event store, stream aggregation, and read-model repositories, see [`samples/SampleInMemoryAspNetApi/`](./samples/SampleInMemoryAspNetApi/).
 
 # Changelog
+
+## V 7.3
+
+Adds reading and counting events over multiple streams.
+
+### Changes
+
+* New `IEventStore.ReadAsync(EventStoreQuery)` returns the events of all streams in chronological order, page by page and
+  optionally filtered by stream ids, event names and stream metadata.
+* New `IEventStore.CountAsync(EventStoreFilter)` counts the matching events.
+* Both are default interface methods that throw a `NotSupportedException`, so existing `IEventStore` implementations keep
+  compiling. All stores of this repository implement them.
+* **Entity Framework Core: new migration `V7.3_ChronologicalIndex`**, which adds an index to the `Documents` table.
+* Azure Cosmos: new options `MinTimeOffset` and `MaxTimeOffset`.
+* MongoDB: the indexes are now created, on the first use of `ReadAsync` or `CountAsync`.
+
+### Fixes
+
+* Entity Framework Core: the model could not be created on SQL Server, because of a nested JSON column.
+* Entity Framework Core: snapshots have been stored as events. Snapshots that are already stored keep the wrong type and
+  are returned by `ReadAsync`.
+* Entity Framework Core: `UpdateStreamMetaData` stored the complete metadata as additional values. Streams updated by an
+  earlier version are read correctly.
+* InMemory: `UpdateStreamMetaData` did not have any effect.
+* Entity Framework Core: all events of a transactional batch got the same version, which violates the unique index on SQL
+  Server. The versions are now assigned when the batch is committed.
+* Entity Framework Core: the `Additional` metadata of events and snapshots was not stored on SQL Server. A migration is not
+  required, but the values of existing events cannot be restored, they are read as an empty dictionary.
+* FileSystem: the metadata of events and snapshots was not stored, except for the low level `AppendAsync`. The cause was
+  `EventStreamDocument.Create`, which ignored its `metaData` parameter. Metadata of existing events cannot be restored.
+* **FileSystem: committing a transactional batch now throws if it fails.** Errors have been ignored before. A failed batch
+  does not leave any of its events behind.
+* FileSystem: `GetLatestSnapshot` always failed for streams with a snapshot, because it searched in the wrong directory.
+* FileSystem: `ListDescendingAsync` ignored `startVersion` and always returned the events down to version 0.
 
 ## V 7.2
 

@@ -10,7 +10,8 @@ using Xunit;
 
 namespace Papst.EventStore.AzureCosmos.Tests.IntegrationTests;
 
-public class CosmosEventStreamTests : IClassFixture<CosmosDbIntegrationTestFixture>
+[Collection(CosmosDbCollection.Name)]
+public class CosmosEventStreamTests
 {
   private readonly CosmosDbIntegrationTestFixture _fixture;
 

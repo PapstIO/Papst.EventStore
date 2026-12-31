@@ -13,6 +13,8 @@ public class MongoDBIntegrationTestFixture : IAsyncLifetime
 {
   private readonly MongoDbContainer _mongoDbContainer = new MongoDbBuilder("mongo:8.0")
     .WithPortBinding(27017, true)
+    // lets MongoDB 8.0 start on Linux kernel 6.19 and newer, see https://jira.mongodb.org/browse/SERVER-121912
+    .WithEnvironment("GLIBC_TUNABLES", "glibc.pthread.rseq=1")
     .WithAutoRemove(true)
     .Build();
 

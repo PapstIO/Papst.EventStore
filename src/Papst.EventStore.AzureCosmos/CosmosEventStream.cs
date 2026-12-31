@@ -60,7 +60,7 @@ internal sealed class CosmosEventStream(
     return Map(result.Resource);
   }
 
-  private static EventStreamDocument Map(EventStreamDocumentEntity doc) => new()
+  internal static EventStreamDocument Map(EventStreamDocumentEntity doc) => new()
   {
     Id = doc.DocumentId,
     StreamId = doc.StreamId,

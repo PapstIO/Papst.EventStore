@@ -5,6 +5,7 @@ using Papst.EventStore.FileSystem.Entities;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -143,5 +144,65 @@ internal class FileSystemEventStore : IEventStore
 
     Logging.DeletedEventStream(_logger, streamId);
     return Task.CompletedTask;
+  }
+
+  public async Task<EventStorePage> ReadAsync(EventStoreQuery query, CancellationToken cancellationToken = default)
+  {
+    ArgumentNullException.ThrowIfNull(query);
+    query.Validate();
+
+    return EventStorePage.CreateFromUnordered(await FindEventsAsync(query, cancellationToken).ConfigureAwait(false), query);
+  }
+
+  public async Task<long> CountAsync(EventStoreFilter filter, CancellationToken cancellationToken = default)
+  {
+    ArgumentNullException.ThrowIfNull(filter);
+
+    return (await FindEventsAsync(filter, cancellationToken).ConfigureAwait(false)).Count;
+  }
+
+  private async Task<List<EventStreamDocument>> FindEventsAsync(EventStoreFilter filter, CancellationToken cancellationToken)
+  {
+    List<EventStreamDocument> events = [];
+    if (filter.MatchesNothing)
+    {
+      return events;
+    }
+
+    Func<EventStreamMetaData, bool>? streamFilter = filter.StreamFilter?.Compile();
+    foreach (string streamPath in Directory.EnumerateDirectories(_path))
+    {
+      string indexFile = Path.Combine(streamPath, IndexFileName);
+      if (!Guid.TryParse(Path.GetFileName(streamPath), out Guid streamId)
+        || (filter.StreamIds is not null && !filter.StreamIds.Contains(streamId))
+        || !File.Exists(indexFile))
+      {
+        continue;
+      }
+
+      FileSystemStreamIndexEntity? entity = JsonSerializer.Deserialize<FileSystemStreamIndexEntity>(
+        await File.ReadAllTextAsync(indexFile, cancellationToken).ConfigureAwait(false));
+
+      // NextVersion 0: the stream has been created, but does not have any document yet
+      if (entity is null || entity.NextVersion == 0 || (streamFilter is not null && !streamFilter(entity.MetaData)))
+      {
+        continue;
+      }
+
+      FileSystemEventStream stream = new(
+        _loggerFactory.CreateLogger<FileSystemEventStream>(), streamPath, entity, _eventTypeProvider);
+      await foreach (EventStreamDocument document in stream.ListAsync(0u, cancellationToken).ConfigureAwait(false))
+      {
+        if (document.DocumentType == EventStreamDocumentType.Event
+          && (filter.EventNames is null || filter.EventNames.Contains(document.Name)))
+        {
+          events.Add(document);
+        }
+      }
+
+      cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    return events;
   }
 }

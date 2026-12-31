@@ -1,5 +1,4 @@
-﻿using System.Linq.Expressions;
-using System.Text.Json;
+﻿using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json.Linq;
@@ -25,14 +24,7 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
     _dbContext = dbContext;
     _stream = stream;
     _eventTypeProvider = eventTypeProvider;
-    MetaData = new EventStreamMetaData
-    {
-      UserId = _stream.MetaDataUserId,
-      UserName = _stream.MetaDataUserName,
-      TenantId = _stream.MetaDataTenantId,
-      Comment = _stream.MetaDataComment,
-      Additional = JsonSerializer.Deserialize<Dictionary<string, string>>(_stream.MetaDataAdditionJson ?? "{}")
-    };
+    MetaData = StreamMetaDataMapper.Map(stream);
   }
 
   public Guid StreamId => _stream.StreamId;
@@ -44,7 +36,7 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
   public ulong? LatestSnapshotVersion => _stream.LatestSnapshotVersion;
   
   /// <inheritdoc />
-  public EventStreamMetaData MetaData { get; }
+  public EventStreamMetaData MetaData { get; private set; }
 
   public async Task AppendAsync<TEvent>(
     Guid id,
@@ -112,7 +104,7 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
   ) where TEntity : notnull
   {
     string eventName = typeof(TEntity).Name;
-    EventStreamDocumentEntity document = CreateEventEntity(id, entity, metaData, eventName);
+    EventStreamDocumentEntity document = CreateEventEntity(id, entity, metaData, eventName, EventStreamDocumentEntityType.Snapshot);
     _stream.Version = _stream.NextVersion;
     _stream.NextVersion++;
     _stream.Updated = DateTimeOffset.Now;
@@ -147,9 +139,7 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
       return null;
     }
 
-    return Map()
-      .Compile()
-      .Invoke(document);
+    return Map(document);
   }
 
   public IAsyncEnumerable<EventStreamDocument> ListAsync(ulong startVersion = 0u, CancellationToken cancellationToken = default) 
@@ -162,9 +152,9 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
         && doc.Version >= startVersion 
         && doc.Version <= endVersion)
       .OrderBy(doc => doc.Version)
-      .Select(Map())
       .AsNoTracking()
-      .AsAsyncEnumerable();
+      .AsAsyncEnumerable()
+      .Select(Map);
 
   public IAsyncEnumerable<EventStreamDocument> ListDescendingAsync(ulong endVersion, ulong startVersion,
     CancellationToken cancellationToken = default)
@@ -174,9 +164,9 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
         && doc.Version <= endVersion
         && doc.Version >= startVersion)
       .OrderByDescending(doc => doc.Version)
-      .Select(Map())
       .AsNoTracking()
-      .AsAsyncEnumerable();
+      .AsAsyncEnumerable()
+      .Select(Map);
 
   public IAsyncEnumerable<EventStreamDocument> ListDescendingAsync(ulong endVersion, CancellationToken cancellationToken = default)
   => ListDescendingAsync(endVersion, 0u, cancellationToken);
@@ -188,11 +178,15 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
     _stream.MetaDataTenantId = metaData.TenantId;
     _stream.MetaDataUserName = metaData.UserName;
     _stream.MetaDataComment = metaData.Comment;
-    _stream.MetaDataAdditionJson = JsonSerializer.Serialize(metaData);
+    _stream.MetaDataAdditionJson = StreamMetaDataMapper.SerializeAdditional(metaData.Additional);
     await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    MetaData = metaData;
   }
 
-  private static Expression<Func<EventStreamDocumentEntity, EventStreamDocument>> Map() => doc => new EventStreamDocument()
+  /// <remarks>
+  /// Do not translate this to SQL: SQL Server returns NULL when the additional meta data is selected from the JSON column
+  /// </remarks>
+  internal static EventStreamDocument Map(EventStreamDocumentEntity doc) => new()
   {
     Id = doc.Id,
     StreamId = doc.StreamId,
@@ -215,18 +209,28 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
 
   private EventStreamDocumentEntity CreateEventEntity<TEvent>(Guid id, TEvent evt, EventStreamMetaData? metaData, string eventName, EventStreamDocumentEntityType documentType = EventStreamDocumentEntityType.Event)
     where TEvent : notnull
+    => CreateEventEntity(id, JsonSerializer.Serialize(evt), metaData, eventName, documentType, _stream.NextVersion);
+
+  private EventStreamDocumentEntity CreateEventEntity(
+    Guid id,
+    string data,
+    EventStreamMetaData? metaData,
+    string eventName,
+    EventStreamDocumentEntityType documentType,
+    ulong version
+  )
   {
     EventStreamDocumentEntity document = new()
     {
       Id = id,
       StreamId = StreamId,
       Type = documentType,
-      Version = _stream.NextVersion,
+      Version = version,
       Time = DateTimeOffset.Now,
       Name = eventName,
       DataType = eventName,
       TargetType = _stream.TargetType,
-      Data = JsonSerializer.Serialize(evt),
+      Data = data,
       MetaData = new()
       {
         UserId = metaData?.UserId,
@@ -243,7 +247,8 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
   private class EntityFrameworkCoreTransactionalBatchAppender(EntityFrameworkEventStream stream, EventStoreDbContext context) 
     : IEventStoreTransactionAppender
   {
-    private readonly List<(Guid Id, object Evt, EventStreamMetaData? MetaData, EventStreamDocumentEntity Entity)> _items = [];
+    private readonly List<(Guid Id, string Data, EventStreamMetaData? MetaData, string EventName)> _items = [];
+
     public IEventStoreTransactionAppender Add<TEvent>(
       Guid id,
       TEvent evt,
@@ -251,13 +256,7 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
       CancellationToken cancellationToken = default
     ) where TEvent: notnull
     {
-      EventStreamDocumentEntity entity = stream.CreateEventEntity(
-        id,
-        evt,
-        metaData,
-        stream._eventTypeProvider.ResolveType(evt.GetType())
-      );
-      _items.Add((id, evt, metaData, entity));
+      _items.Add((id, JsonSerializer.Serialize(evt), metaData, stream._eventTypeProvider.ResolveType(evt.GetType())));
 
       return this;
     }
@@ -269,14 +268,18 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
         return;
       }
       
-      foreach ((Guid Id, object Evt, EventStreamMetaData? MetaData, EventStreamDocumentEntity Entity) item in _items)
+      // the versions are assigned here, because the stream can advance between adding and committing
+      ulong nextVersion = stream._stream.NextVersion;
+      foreach ((Guid id, string data, EventStreamMetaData? metaData, string eventName) in _items)
       {
-        Logging.AppendingEvent(stream._logger, item.Entity.DataType, stream.StreamId, item.Entity.Version);
-        await context.Documents.AddAsync(item.Entity, cancellationToken).ConfigureAwait(false);
+        EventStreamDocumentEntity entity = stream.CreateEventEntity(
+          id, data, metaData, eventName, EventStreamDocumentEntityType.Event, nextVersion++);
+        Logging.AppendingEvent(stream._logger, entity.DataType, entity.StreamId, entity.Version);
+        await context.Documents.AddAsync(entity, cancellationToken).ConfigureAwait(false);
       }
       
-      stream._stream.Version = _items.Max(i => i.Entity.Version);
-      stream._stream.NextVersion = stream._stream.Version + 1;
+      stream._stream.Version = nextVersion - 1;
+      stream._stream.NextVersion = nextVersion;
       stream._stream.Updated = DateTimeOffset.Now;
       context.Streams.Attach(stream._stream);
       
