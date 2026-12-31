@@ -4,7 +4,8 @@ using Xunit;
 
 namespace Papst.EventStore.AzureCosmos.Tests.IntegrationTests;
 
-public class CosmosCrossStreamReadTests(CosmosDbIntegrationTestFixture fixture) : CrossStreamReadTestsBase, IClassFixture<CosmosDbIntegrationTestFixture>
+[Collection(CosmosDbCollection.Name)]
+public class CosmosCrossStreamReadTests(CosmosDbIntegrationTestFixture fixture) : CrossStreamReadTestsBase
 {
   protected override IServiceProvider BuildServiceProvider() => fixture.BuildServiceProvider();
 }

@@ -6,7 +6,8 @@ using Xunit;
 
 namespace Papst.EventStore.AzureCosmos.Tests.IntegrationTests;
 
-public class CosmosTimeZoneReadTests(CosmosDbIntegrationTestFixture fixture) : IClassFixture<CosmosDbIntegrationTestFixture>
+[Collection(CosmosDbCollection.Name)]
+public class CosmosTimeZoneReadTests(CosmosDbIntegrationTestFixture fixture)
 {
   private static CancellationToken Token => TestContext.Current.CancellationToken;
 

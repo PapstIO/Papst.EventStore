@@ -1,3 +1,4 @@
+using System.Net;
 using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
 using Microsoft.Azure.Cosmos;
@@ -7,6 +8,15 @@ using Testcontainers.CosmosDb;
 using Xunit;
 
 namespace Papst.EventStore.AzureCosmos.Tests;
+
+/// <summary>
+/// All integration tests share one emulator. Starting one for every test class overloads the build agents.
+/// </summary>
+[CollectionDefinition(Name)]
+public class CosmosDbCollection : ICollectionFixture<CosmosDbIntegrationTestFixture>
+{
+  public const string Name = "CosmosDb";
+}
 
 public class CosmosDbIntegrationTestFixture : IAsyncLifetime
 {
@@ -40,8 +50,31 @@ public class CosmosDbIntegrationTestFixture : IAsyncLifetime
       ConnectionMode = Microsoft.Azure.Cosmos.ConnectionMode.Gateway
     });
 
-    var database = await _cosmosClient.CreateDatabaseIfNotExistsAsync(DatabaseName);
-    await database.Database.CreateContainerIfNotExistsAsync(ContainerName, "/StreamId");
+    await WhenReadyAsync(async () =>
+    {
+      var database = await _cosmosClient.CreateDatabaseIfNotExistsAsync(DatabaseName);
+      await database.Database.CreateContainerIfNotExistsAsync(ContainerName, "/StreamId");
+    });
+  }
+
+  /// <summary>
+  /// The emulator already accepts requests while its database is still starting, and answers them with 503 until it is ready
+  /// </summary>
+  private static async Task WhenReadyAsync(Func<Task> action)
+  {
+    using CancellationTokenSource timeout = new(TimeSpan.FromMinutes(2));
+    while (true)
+    {
+      try
+      {
+        await action();
+        return;
+      }
+      catch (CosmosException e) when (e.StatusCode == HttpStatusCode.ServiceUnavailable && !timeout.IsCancellationRequested)
+      {
+        await Task.Delay(TimeSpan.FromSeconds(1));
+      }
+    }
   }
 
   public IServiceProvider BuildServiceProvider(Action<IServiceCollection>? configureServices = null)
