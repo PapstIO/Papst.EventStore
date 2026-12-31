@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using Papst.EventStore.Documents;
 using Papst.EventStore.Exceptions;
 
 namespace Papst.EventStore.InMemory;
@@ -96,5 +98,36 @@ public class InMemoryEventStore : IEventStore
 
     Logging.DeletedEventStream(_logger, streamId);
     return Task.CompletedTask;
+  }
+
+  public Task<EventStorePage> ReadAsync(EventStoreQuery query, CancellationToken cancellationToken = default)
+  {
+    ArgumentNullException.ThrowIfNull(query);
+    query.Validate();
+
+    return Task.FromResult(EventStorePage.CreateFromUnordered(FindEvents(query), query));
+  }
+
+  public Task<long> CountAsync(EventStoreFilter filter, CancellationToken cancellationToken = default)
+  {
+    ArgumentNullException.ThrowIfNull(filter);
+
+    return Task.FromResult(FindEvents(filter).LongCount());
+  }
+
+  private IEnumerable<EventStreamDocument> FindEvents(EventStoreFilter filter)
+  {
+    if (filter.MatchesNothing)
+    {
+      return [];
+    }
+
+    Func<EventStreamMetaData, bool>? streamFilter = filter.StreamFilter?.Compile();
+    return _streams.Values
+      .Where(stream => filter.StreamIds is null || filter.StreamIds.Contains(stream.StreamId))
+      .Where(stream => streamFilter is null || streamFilter(stream.MetaData))
+      .SelectMany(stream => stream.GetEvents())
+      .Where(evt => filter.EventNames is null || filter.EventNames.Contains(evt.Name))
+      .ToList();
   }
 }

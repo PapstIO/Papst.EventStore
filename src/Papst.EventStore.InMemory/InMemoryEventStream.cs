@@ -74,7 +74,7 @@ internal class InMemoryEventStream : IEventStream, ILowLevelEventStream
     }
   }
 
-  public EventStreamMetaData MetaData { get; }
+  public EventStreamMetaData MetaData { get; private set; }
 
   public Task<EventStreamDocument?> GetLatestSnapshot(CancellationToken cancellationToken = default)
   {
@@ -207,7 +207,19 @@ internal class InMemoryEventStream : IEventStream, ILowLevelEventStream
 
   public Task UpdateStreamMetaData(EventStreamMetaData metaData, CancellationToken cancellationToken = default)
   {
+    MetaData = metaData;
     return Task.CompletedTask;
+  }
+
+  /// <summary>
+  /// A copy of the events of the stream, without snapshots
+  /// </summary>
+  internal IReadOnlyList<EventStreamDocument> GetEvents()
+  {
+    lock (_lock)
+    {
+      return _events.Where(evt => evt.DocumentType == EventStreamDocumentType.Event).ToList();
+    }
   }
 }
 
