@@ -22,4 +22,7 @@
         <PackageReference Include="MongoDB.Driver" />
     </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Papst.EventStore.MongoDB.Tests" />
+  </ItemGroup>
 </Project>

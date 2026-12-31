@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -50,7 +51,7 @@ public class MongoDBEventStore : IEventStore, System.IDisposable
     _metadataCollection = _database.GetCollection<MongoEventStreamMetadata>(_options.StreamMetadataCollectionName);
   }
 
-  private static void RegisterConventions()
+  internal static void RegisterConventions()
   {
     lock (_conventionLock)
     {
@@ -91,14 +92,12 @@ public class MongoDBEventStore : IEventStore, System.IDisposable
       var nameIndexModel = new CreateIndexModel<EventStreamDocument>(nameIndexKeysDefinition);
       await _documentsCollection.Indexes.CreateOneAsync(nameIndexModel, cancellationToken: cancellationToken);
 
-      // Unique index on StreamId for metadata
-      var metadataIndexKeysDefinition = Builders<MongoEventStreamMetadata>.IndexKeys
-        .Ascending(m => m.StreamId);
-      var metadataIndexModel = new CreateIndexModel<MongoEventStreamMetadata>(
-        metadataIndexKeysDefinition,
-        new CreateIndexOptions { Unique = true }
-      );
-      await _metadataCollection.Indexes.CreateOneAsync(metadataIndexModel, cancellationToken: cancellationToken);
+      // Index for reading over multiple streams in chronological order
+      await _documentsCollection.Indexes.CreateOneAsync(
+        new CreateIndexModel<EventStreamDocument>(MongoDBCrossStreamQuery.ChronologicalIndex),
+        cancellationToken: cancellationToken);
+
+      // The metadata does not need an index, StreamId is its _id
 
       _logger.IndexesCreated();
       _indexesCreated = true;
@@ -276,6 +275,57 @@ public class MongoDBEventStore : IEventStore, System.IDisposable
 
     _logger.DeletedEventStream(streamId, deletedDocuments);
   }
+
+  public async Task<EventStorePage> ReadAsync(EventStoreQuery query, CancellationToken cancellationToken = default)
+  {
+    ArgumentNullException.ThrowIfNull(query);
+    query.Validate();
+    if (query.MatchesNothing)
+    {
+      return EventStorePage.Create([], query);
+    }
+
+    await EnsureIndexesAsync(cancellationToken).ConfigureAwait(false);
+
+    IReadOnlyCollection<Guid>? streamIds = await FindStreamsAsync(query, cancellationToken).ConfigureAwait(false);
+    IFindFluent<EventStreamDocument, EventStreamDocument> find = _documentsCollection
+      .Find(MongoDBCrossStreamQuery.Page(streamIds, query))
+      .Sort(MongoDBCrossStreamQuery.Sort(query.Descending));
+    if (query.Count < int.MaxValue)
+    {
+      find = find.Limit(query.Count + 1);
+    }
+
+    return EventStorePage.Create(await find.ToListAsync(cancellationToken).ConfigureAwait(false), query);
+  }
+
+  public async Task<long> CountAsync(EventStoreFilter filter, CancellationToken cancellationToken = default)
+  {
+    ArgumentNullException.ThrowIfNull(filter);
+    if (filter.MatchesNothing)
+    {
+      return 0;
+    }
+
+    await EnsureIndexesAsync(cancellationToken).ConfigureAwait(false);
+
+    IReadOnlyCollection<Guid>? streamIds = await FindStreamsAsync(filter, cancellationToken).ConfigureAwait(false);
+    return await _documentsCollection
+      .CountDocumentsAsync(MongoDBCrossStreamQuery.Filter(streamIds, filter), cancellationToken: cancellationToken)
+      .ConfigureAwait(false);
+  }
+
+  /// <summary>
+  /// The ids of the streams to read, null for all streams
+  /// </summary>
+  private async Task<IReadOnlyCollection<Guid>?> FindStreamsAsync(EventStoreFilter filter, CancellationToken cancellationToken)
+    => filter.StreamFilter is null
+      ? filter.StreamIds
+      : await _metadataCollection
+        .Find(MongoDBCrossStreamQuery.Streams(filter))
+        .Project(stream => stream.StreamId)
+        .ToListAsync(cancellationToken)
+        .ConfigureAwait(false);
 
   public void Dispose()
   {

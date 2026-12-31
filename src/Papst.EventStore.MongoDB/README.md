@@ -39,6 +39,12 @@ await eventStore.DeleteAsync(streamId);
 
 On a replica set the two deletes are executed inside a MongoDB transaction to keep them atomic; on a standalone instance (no transaction support) it falls back to sequential deletes, mirroring the batch append behaviour. If the stream does not exist, an `EventStreamNotFoundException` is thrown. The action is logged at `Information` level.
 
+### Reading Events over multiple Streams
+
+`ReadAsync` and `CountAsync` filter in the database. With a `StreamFilter`, the ids of the matching streams are read from the
+`StreamMetadata` collection first. The first call creates missing indexes, which can take a while on a large collection.
+Times are compared in milliseconds.
+
 ## Features
 
 - Full IEventStore, ILowLevelEventStore and IEventStream interface implementation
