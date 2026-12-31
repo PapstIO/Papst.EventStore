@@ -287,6 +287,29 @@ internal sealed class CosmosEventStore(
     logger.DeletedEventStream(streamId);
   }
 
+  public async Task<EventStorePage> ReadAsync(EventStoreQuery query, CancellationToken cancellationToken = default)
+  {
+    ArgumentNullException.ThrowIfNull(query);
+    query.Validate();
+
+    return query.MatchesNothing
+      ? EventStorePage.Create([], query)
+      : await new CosmosCrossStreamReader(dbProvider.Container, options.Value)
+        .ReadAsync(query, cancellationToken)
+        .ConfigureAwait(false);
+  }
+
+  public async Task<long> CountAsync(EventStoreFilter filter, CancellationToken cancellationToken = default)
+  {
+    ArgumentNullException.ThrowIfNull(filter);
+
+    return filter.MatchesNothing
+      ? 0
+      : await new CosmosCrossStreamReader(dbProvider.Container, options.Value)
+        .CountAsync(filter, cancellationToken)
+        .ConfigureAwait(false);
+  }
+
   private sealed class PartitionDocumentId
   {
     [Newtonsoft.Json.JsonProperty("id")]

@@ -22,4 +22,7 @@
     <PackageReference Include="Microsoft.Extensions.Options" />
     <PackageReference Include="Newtonsoft.Json" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Papst.EventStore.AzureCosmos.Tests" />
+  </ItemGroup>
 </Project>

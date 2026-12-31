@@ -45,8 +45,44 @@ public class CosmosEventStoreOptions
   /// Flag if the Tenant Id of the Stream Meta Data should be updated when appending a new event
   /// </summary>
   public bool UpdateTenantIdOnAppend { get; set; } = true;
+
+  /// <summary>
+  /// Smallest UTC offset the Time of any stored event has been written with
+  /// </summary>
+  public TimeSpan MinTimeOffset { get; set; } = TimeSpan.FromHours(-12);
+
+  /// <summary>
+  /// Largest UTC offset the Time of any stored event has been written with
+  /// </summary>
+  public TimeSpan MaxTimeOffset { get; set; } = TimeSpan.FromHours(14);
 }
 ```
+
+## Reading Events over multiple Streams
+
+`ReadAsync` and `CountAsync` query all partitions, unless they are limited by `StreamIds` or `StreamFilter`. Counting has to
+cover every matching event, so its cost grows with the store: count once, not for every page.
+
+### Time zones of the writers
+
+The time of an event is stored as text with the UTC offset of its writer, so Cosmos DB orders events by local time. The store
+restores the chronological order, for which it has to read events beyond the requested page: by default those of up to 26
+hours, the difference between the most distant time zones.
+
+Set `MinTimeOffset` and `MaxTimeOffset` to the offsets of your writers to reduce this:
+
+| Writers | `MinTimeOffset` | `MaxTimeOffset` |
+|---|---|---|
+| Only UTC, e.g. the default of Azure | `0` | `0` |
+| Central Europe, including daylight saving time | `1h` | `2h` |
+
+The range must cover **all** stored events, including those written by developer machines. Events outside of it can be returned
+in the wrong order or be skipped.
+
+### Requirements
+
+* The indexing policy has to include `/Time/?`, which the default policy does.
+* Streams without an index document (see [Migration](#migration)) do not have metadata, so a `StreamFilter` never matches them.
 
 ## Deleting an Event Stream
 
