@@ -25,4 +25,7 @@
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Options" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Papst.EventStore.EntityFrameworkCore.Tests" />
+  </ItemGroup>
 </Project>

@@ -25,14 +25,7 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
     _dbContext = dbContext;
     _stream = stream;
     _eventTypeProvider = eventTypeProvider;
-    MetaData = new EventStreamMetaData
-    {
-      UserId = _stream.MetaDataUserId,
-      UserName = _stream.MetaDataUserName,
-      TenantId = _stream.MetaDataTenantId,
-      Comment = _stream.MetaDataComment,
-      Additional = JsonSerializer.Deserialize<Dictionary<string, string>>(_stream.MetaDataAdditionJson ?? "{}")
-    };
+    MetaData = StreamMetaDataMapper.Map(stream);
   }
 
   public Guid StreamId => _stream.StreamId;
@@ -44,7 +37,7 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
   public ulong? LatestSnapshotVersion => _stream.LatestSnapshotVersion;
   
   /// <inheritdoc />
-  public EventStreamMetaData MetaData { get; }
+  public EventStreamMetaData MetaData { get; private set; }
 
   public async Task AppendAsync<TEvent>(
     Guid id,
@@ -112,7 +105,7 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
   ) where TEntity : notnull
   {
     string eventName = typeof(TEntity).Name;
-    EventStreamDocumentEntity document = CreateEventEntity(id, entity, metaData, eventName);
+    EventStreamDocumentEntity document = CreateEventEntity(id, entity, metaData, eventName, EventStreamDocumentEntityType.Snapshot);
     _stream.Version = _stream.NextVersion;
     _stream.NextVersion++;
     _stream.Updated = DateTimeOffset.Now;
@@ -188,11 +181,12 @@ internal sealed class EntityFrameworkEventStream : IEventStream, ILowLevelEventS
     _stream.MetaDataTenantId = metaData.TenantId;
     _stream.MetaDataUserName = metaData.UserName;
     _stream.MetaDataComment = metaData.Comment;
-    _stream.MetaDataAdditionJson = JsonSerializer.Serialize(metaData);
+    _stream.MetaDataAdditionJson = StreamMetaDataMapper.SerializeAdditional(metaData.Additional);
     await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    MetaData = metaData;
   }
 
-  private static Expression<Func<EventStreamDocumentEntity, EventStreamDocument>> Map() => doc => new EventStreamDocument()
+  internal static Expression<Func<EventStreamDocumentEntity, EventStreamDocument>> Map() => doc => new EventStreamDocument()
   {
     Id = doc.Id,
     StreamId = doc.StreamId,
